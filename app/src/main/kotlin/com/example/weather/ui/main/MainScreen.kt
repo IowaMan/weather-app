@@ -260,7 +260,8 @@ internal fun ForecastScreenContent(
     onOpenWidgetStudio: () -> Unit,
     onOpenAlertUri: (String) -> Unit,
     modifier: Modifier = Modifier,
-    initialAqiExpanded: Boolean = false
+    initialAqiExpanded: Boolean = false,
+    autoLoadRadar: Boolean = true
 ) {
     val darkSystem = isSystemInDarkTheme()
     val periods = state.snapshot?.periods.orEmpty()
@@ -279,6 +280,7 @@ internal fun ForecastScreenContent(
     val nextHours = remember(periods, referenceNow) {
         WeatherWidgetProvider.selectNextHours(periods, referenceNow, 6)
     }
+    val radarController = rememberAutoLoadingRadarController(state.location, autoLoad = autoLoadRadar)
 
     var isAqiExpanded by rememberSaveable { mutableStateOf(initialAqiExpanded) }
     var expandedDayIso by rememberSaveable { mutableStateOf<String?>(null) }
@@ -336,6 +338,7 @@ internal fun ForecastScreenContent(
                                 tempUnit = tempUnit,
                                 expandedDayIso = expandedDayIso,
                                 onToggleDay = { iso -> expandedDayIso = if (expandedDayIso == iso) null else iso },
+                                radarController = radarController,
                                 onOpenWidgetStudio = onOpenWidgetStudio,
                                 t = t
                             )
@@ -371,6 +374,7 @@ internal fun ForecastScreenContent(
                             tempUnit = tempUnit,
                             expandedDayIso = expandedDayIso,
                             onToggleDay = { iso -> expandedDayIso = if (expandedDayIso == iso) null else iso },
+                            radarController = radarController,
                             onOpenWidgetStudio = onOpenWidgetStudio,
                             t = t
                         )
@@ -505,6 +509,7 @@ private fun LazyListScope.dailyAndRadarItems(
     tempUnit: TempUnit,
     expandedDayIso: String?,
     onToggleDay: (String) -> Unit,
+    radarController: RadarUiController,
     onOpenWidgetStudio: () -> Unit,
     t: WeatherTokens
 ) {
@@ -556,15 +561,6 @@ private fun LazyListScope.dailyAndRadarItems(
             }
 
             if (isExpanded) {
-                item(key = "day_chart_$iso", contentType = "hourly_chart") {
-                    DayTemperatureMiniChart(
-                        periods = day.periods,
-                        zone = zone,
-                        tempUnit = tempUnit,
-                        t = t
-                    )
-                }
-
                 items(
                     items = day.periods,
                     key = { period -> "hour_${iso}_${period.startTimeIso}" },
@@ -595,7 +591,7 @@ private fun LazyListScope.dailyAndRadarItems(
     }
 
     item(key = "radar_section", contentType = "radar") {
-        RadarSection(state.location, t)
+        RadarSection(radarController, t)
     }
 
     item(key = "widget_promo_row", contentType = "widget_promo") {
@@ -1103,91 +1099,6 @@ private fun DailyForecastRowCard(
                 color = t.muted,
                 maxLines = 1
             )
-        }
-    }
-}
-
-@Composable
-private fun DayTemperatureMiniChart(
-    periods: List<NwsHourlyPeriod>,
-    zone: ZoneId,
-    tempUnit: TempUnit,
-    t: WeatherTokens
-) {
-    val sampled = remember(periods) {
-        if (periods.size <= 8) periods
-        else {
-            val step = (periods.size / 8).coerceAtLeast(1)
-            periods.filterIndexed { idx, _ -> idx % step == 0 }.take(8)
-        }
-    }
-    val validTemps = remember(sampled) { sampled.mapNotNull { it.temperature } }
-    val minTemp = validTemps.minOrNull()
-    val maxTemp = validTemps.maxOrNull()
-    if (sampled.isEmpty()) return
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 4.dp)
-            .freedomCard(t = t, backgroundColor = t.nightSurface, cornerRadiusDp = 16)
-            .padding(horizontal = 12.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(86.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.Bottom
-        ) {
-            sampled.forEach { period ->
-                val temp = period.temperature
-                val barHeight = if (temp != null && minTemp != null && maxTemp != null) {
-                    if (minTemp == maxTemp) 26.dp
-                    else (16.0 + 36.0 * (temp - minTemp) / (maxTemp - minTemp)).dp
-                } else 0.dp
-                val pop = period.precipitationProbability?.coerceIn(0.0, 100.0) ?: 0.0
-                val label = remember(period.startTimeIso, zone) {
-                    runCatching {
-                        Instant.parse(period.startTimeIso).atZone(zone)
-                            .format(HOUR_LABEL_FMT).lowercase(Locale.US)
-                            .replace("am", "a").replace("pm", "p")
-                    }.getOrDefault("—")
-                }
-
-                Column(
-                    modifier = Modifier.weight(1f),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Bottom
-                ) {
-                    if (temp != null) {
-                        Text(
-                            text = tempUnit.formatShort(temp, period.temperatureUnit),
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = t.ink,
-                            maxLines = 1
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Box(
-                        modifier = Modifier
-                            .width(if (temp == null) 2.dp else 9.dp)
-                            .height(barHeight)
-                            .background(if (temp == null) Color.Transparent else t.accent, RoundedCornerShape(5.dp))
-                    )
-                    Spacer(modifier = Modifier.height(3.dp))
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(0.6f)
-                            .height(if (pop < 10.0) 2.dp else maxOf(3.dp, (pop * 0.14).dp))
-                            .background(if (pop < 10.0) t.line else t.rain, RoundedCornerShape(3.dp))
-                    )
-                    Spacer(modifier = Modifier.height(3.dp))
-                    Text(label, fontSize = 10.sp, color = t.muted, maxLines = 1)
-                }
-            }
         }
     }
 }
@@ -1745,7 +1656,8 @@ fun MainScreenOledPreview() {
             onOpenLocation = {},
             onOpenSettings = {},
             onOpenWidgetStudio = {},
-            onOpenAlertUri = {}
+            onOpenAlertUri = {},
+            autoLoadRadar = false
         )
     }
 }
@@ -1764,7 +1676,8 @@ fun MainScreenAqiExpandedPreview() {
             onOpenSettings = {},
             onOpenWidgetStudio = {},
             onOpenAlertUri = {},
-            initialAqiExpanded = true
+            initialAqiExpanded = true,
+            autoLoadRadar = false
         )
     }
 }

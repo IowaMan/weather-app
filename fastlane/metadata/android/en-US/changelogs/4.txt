@@ -1,0 +1,3 @@
+* Remove cluttered bar chart from daily forecast dropdowns for clean hourly rows
+* Auto-load local NWS precipitation radar immediately on app open
+* Make radar much larger with a full-screen pinch-to-zoom & pan viewer and frame scrubber
