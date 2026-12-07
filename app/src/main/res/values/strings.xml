@@ -1,3 +1,4 @@
 <resources>
-    <string name="app_name">Weather</string>
+    <string name="app_name">Freedom! Weather</string>
+    <string name="widget_description">Readable sky-gradient weather with 4-day day &amp; night forecast.</string>
 </resources>

@@ -32,7 +32,13 @@ data class PollutantReadings(
     val carbonMonoxide: Double?,
     val units: Map<String, String>,
     val validTime: String?,
-    val timeZone: String?
+    val timeZone: String?,
+    val usAqiPm25: Double? = null,
+    val usAqiPm10: Double? = null,
+    val usAqiOzone: Double? = null,
+    val usAqiNitrogenDioxide: Double? = null,
+    val usAqiSulphurDioxide: Double? = null,
+    val usAqiCarbonMonoxide: Double? = null
 )
 
 data class PrecipitationPoint(val time: String, val amount: Double)
@@ -110,7 +116,13 @@ object OpenMeteoParser {
             carbonMonoxide = finiteOrNull(current, "carbon_monoxide"),
             units = units,
             validTime = validTime,
-            timeZone = root.optString("timezone").takeIf { it.isNotBlank() }
+            timeZone = root.optString("timezone").takeIf { it.isNotBlank() },
+            usAqiPm25 = finiteOrNull(current, "us_aqi_pm2_5"),
+            usAqiPm10 = finiteOrNull(current, "us_aqi_pm10"),
+            usAqiOzone = finiteOrNull(current, "us_aqi_ozone"),
+            usAqiNitrogenDioxide = finiteOrNull(current, "us_aqi_nitrogen_dioxide"),
+            usAqiSulphurDioxide = finiteOrNull(current, "us_aqi_sulphur_dioxide"),
+            usAqiCarbonMonoxide = finiteOrNull(current, "us_aqi_carbon_monoxide")
         )
     }
 
@@ -177,7 +189,8 @@ object OpenMeteoUrls {
         val lonStr = String.format(Locale.US, "%.4f", lon)
         return URI("https://air-quality-api.open-meteo.com/v1/air-quality" +
                 "?latitude=$latStr&longitude=$lonStr" +
-                "&current=us_aqi,pm2_5,pm10,ozone,nitrogen_dioxide,sulphur_dioxide,carbon_monoxide,uv_index" +
+                "&current=us_aqi,pm2_5,pm10,ozone,nitrogen_dioxide,sulphur_dioxide,carbon_monoxide,uv_index," +
+                "us_aqi_pm2_5,us_aqi_pm10,us_aqi_ozone,us_aqi_nitrogen_dioxide,us_aqi_sulphur_dioxide,us_aqi_carbon_monoxide" +
                 "&timezone=auto")
     }
 
@@ -203,8 +216,14 @@ object OpenMeteoUrls {
 
 class OpenMeteoRepository(
     private val fetch: (URI) -> String = ::download,
-    private val dispatcher: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.IO
+    private val dispatcher: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.IO,
+    private val cache: PersistentOpenMeteoCache? = null
 ) {
+    suspend fun loadCached(location: GeoLocation): OpenMeteoSnapshot? {
+        val store = cache ?: return null
+        return withContext(dispatcher) { store.read(location) }
+    }
+
     suspend fun fetch(location: GeoLocation): OpenMeteoSnapshot = withContext(dispatcher) {
         val airUrl = OpenMeteoUrls.buildAirQualityUrl(location.latitude, location.longitude)
         val precipUrl = OpenMeteoUrls.buildPrecipitationUrl(location.latitude, location.longitude)
@@ -237,7 +256,10 @@ class OpenMeteoRepository(
                 readings.nitrogenDioxide, readings.sulphurDioxide, readings.carbonMonoxide)
             if (values.all { it == null }) {
                 AirQualityFeature(readings, FeatureFreshness.UNAVAILABLE, null, "No air quality values reported for this location")
-            } else AirQualityFeature(readings, FeatureFreshness.FRESH, nowIso, null)
+            } else {
+                runCatching { cache?.write(location, nowIso, airResult) }
+                AirQualityFeature(readings, FeatureFreshness.FRESH, nowIso, null)
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

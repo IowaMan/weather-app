@@ -55,8 +55,15 @@ class MainScreenViewModel(
     val token = generation; val place = _uiState.value.location
     viewModelScope.launch {
       val cached = repository.loadCached(place)
+      val cachedOpenMeteo = openMeteoRepository?.loadCached(place)
       if (token != generation) return@launch
-      if (cached != null) _uiState.value = _uiState.value.copy(snapshot = cached, isLoading = false)
+      if (cached != null || cachedOpenMeteo != null) {
+        _uiState.value = _uiState.value.copy(
+          snapshot = cached ?: _uiState.value.snapshot,
+          openMeteo = cachedOpenMeteo ?: _uiState.value.openMeteo,
+          isLoading = cached == null && _uiState.value.snapshot == null
+        )
+      }
       refresh()
     }
   }
@@ -64,7 +71,8 @@ class MainScreenViewModel(
     if (_uiState.value.location == place) return
     generation++; weatherJob?.cancel(); gridJob?.cancel(); alertsJob?.cancel(); conditionsJob?.cancel(); observationJob?.cancel(); searchGeneration++; searchJob?.cancel()
     _uiState.value = _uiState.value.copy(location = place, snapshot = null, alerts = null, alertsLoading = true, isLoading = true,
-      isRefreshing = false, errorMessage = null, searchResults = emptyList(), searchError = null, searchQuery = "", observation = null, observationLoading = false)
+      isRefreshing = false, errorMessage = null, searchResults = emptyList(), searchError = null, searchQuery = "",
+      openMeteo = null, openMeteoLoading = false, observation = null, observationLoading = false)
     loadSelectedLocation()
   }
   fun updateSearchQuery(query: String) {
@@ -104,17 +112,21 @@ class MainScreenViewModel(
   private fun refreshOpenMeteo(token: Int, place: GeoLocation) {
     val source = openMeteoRepository ?: return
     conditionsJob?.cancel()
-    _uiState.value = _uiState.value.copy(openMeteo = null, openMeteoLoading = true)
+    val existing = _uiState.value.openMeteo
+    _uiState.value = _uiState.value.copy(openMeteo = existing, openMeteoLoading = true)
     conditionsJob = viewModelScope.launch {
       try {
         val result = source.fetch(place)
         if (token == generation && _uiState.value.location == place) {
           _uiState.value = _uiState.value.copy(openMeteo = result, openMeteoLoading = false)
+          if (result.airQuality.freshness == com.example.weather.data.FeatureFreshness.FRESH) {
+            onFreshWeather()
+          }
         }
       } catch (cancelled: CancellationException) { throw cancelled }
       catch (_: Exception) {
         if (token == generation && _uiState.value.location == place) {
-          _uiState.value = _uiState.value.copy(openMeteo = null, openMeteoLoading = false)
+          _uiState.value = _uiState.value.copy(openMeteoLoading = false)
         }
       }
     }

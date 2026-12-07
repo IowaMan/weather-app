@@ -1,18 +1,25 @@
 package com.example.weather.ui.main
 
 import android.graphics.BitmapFactory
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -23,14 +30,20 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.weather.data.GeoLocation
 import com.example.weather.data.NwsRadarImage
 import com.example.weather.data.NwsRadarRepository
@@ -70,36 +83,103 @@ internal fun RadarSection(location: GeoLocation, t: WeatherTokens) {
     catch (e: Exception) { if (id == requestId) error = "Radar unavailable. Tap retry." }
     finally { if (id == requestId) loading = false }
   }
-  Card(colors = CardDefaults.cardColors(containerColor = t.card), shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
-    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-      TextButton(onClick = { expanded = !expanded }, modifier = Modifier.semantics { contentDescription = if (expanded) "Collapse radar section" else "Expand radar section" }) {
-        Text(if (expanded) "Radar · collapse" else "NWS radar · expand", color = t.ink)
+  val borderStroke = if (t.bg == Color(0xFF000000)) BorderStroke(1.dp, t.oledBorder) else BorderStroke(1.dp, t.line)
+  Card(
+    colors = CardDefaults.cardColors(containerColor = t.card),
+    shape = RoundedCornerShape(20.dp),
+    border = borderStroke,
+    modifier = Modifier.fillMaxWidth()
+  ) {
+    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+      Row(
+        modifier = Modifier
+          .fillMaxWidth()
+          .clip(RoundedCornerShape(12.dp))
+          .clickable { expanded = !expanded }
+          .semantics { contentDescription = if (expanded) "Collapse radar section" else "Expand radar section" }
+          .padding(vertical = 2.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+      ) {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+          Text(
+            text = "NWS PRECIPITATION RADAR",
+            color = t.muted,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 0.8.sp
+          )
+          Text(
+            text = if (expanded) "Live static ridge loop · 10 frames" else "Tap to load local radar frame",
+            color = t.ink,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Medium
+          )
+        }
+        Text(
+          text = if (expanded) "Hide ▲" else "Open ▼",
+          color = t.accent,
+          style = MaterialTheme.typography.labelMedium,
+          fontWeight = FontWeight.SemiBold
+        )
       }
       if (expanded) {
-        Text(if (frame == 0) "Latest radar frame · static image" else "Older radar frame ${10 - frame}/10 · static image", color = t.muted)
-        Text("Radar is not for life-safety decisions. Follow official NWS alerts.", color = t.muted)
-        if (loading) CircularProgressIndicator()
+        Text(
+          text = if (frame == 0) "Latest radar frame · static image" else "Older radar frame ${10 - frame}/10 · static image",
+          color = t.muted,
+          style = MaterialTheme.typography.labelSmall
+        )
+        if (loading) {
+          Box(
+            modifier = Modifier
+              .fillMaxWidth()
+              .heightIn(min = 160.dp)
+              .clip(RoundedCornerShape(14.dp))
+              .background(t.elevated),
+            contentAlignment = Alignment.Center
+          ) {
+            CircularProgressIndicator(color = t.accent, modifier = Modifier.size(28.dp), strokeWidth = 2.5.dp)
+          }
+        }
         data?.let { image ->
           val bitmap by produceState<Result<androidx.compose.ui.graphics.ImageBitmap>?>(initialValue = null, key1 = image.bytes) {
             value = withContext(Dispatchers.Default) { runCatching { decodeRadarImage(image.bytes) } }
           }
-          bitmap?.onSuccess { Image(it, contentDescription = "NWS precipitation radar for ${image.station ?: image.region}", modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp, max = 280.dp)) }
-          bitmap?.onFailure { Text("Radar image could not be displayed. Tap retry.", color = t.muted) }
-          val fetched = java.time.format.DateTimeFormatter.ofPattern("MMM d, h:mm a")
-            .withZone(java.time.ZoneId.systemDefault()).format(java.time.Instant.ofEpochMilli(image.fetchedAtMillis))
-          Text("Downloaded $fetched · ${image.station ?: image.region} (not radar scan time)", color = t.muted)
+          bitmap?.onSuccess {
+            Image(
+              bitmap = it,
+              contentDescription = "NWS precipitation radar for ${image.station ?: image.region}",
+              contentScale = ContentScale.Fit,
+              modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 140.dp, max = 280.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(t.nightSurface)
+            )
+          }
+          bitmap?.onFailure { Text("Radar image could not be displayed. Tap retry.", color = t.muted, style = MaterialTheme.typography.bodySmall) }
+          val fetched = RadarTimeFormatter.format(java.time.Instant.ofEpochMilli(image.fetchedAtMillis))
+          Text("Downloaded $fetched · ${image.station ?: image.region}", color = t.muted, style = MaterialTheme.typography.labelSmall)
         }
-        error?.let { Text(it, color = t.muted) }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-          if (frame > 0) TextButton(onClick = { frame = (frame - 1).coerceAtLeast(0) }) { Text("Newer") }
-          if (frame < 9) Button(onClick = { frame = (frame + 1).coerceAtMost(9) }) { Text("Older frame") }
-          if (frame > 0) TextButton(onClick = { frame = 0 }) { Text("Latest") }
-          TextButton(onClick = { retry++ }) { Text("Retry") }
+        error?.let { Text(it, color = t.muted, style = MaterialTheme.typography.bodySmall) }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+          if (frame > 0) TextButton(onClick = { frame = (frame - 1).coerceAtLeast(0) }) { Text("Newer", color = t.accent) }
+          if (frame < 9) Button(
+            onClick = { frame = (frame + 1).coerceAtMost(9) },
+            colors = ButtonDefaults.buttonColors(containerColor = t.elevated, contentColor = t.ink),
+            shape = RoundedCornerShape(12.dp)
+          ) { Text("Older frame") }
+          if (frame > 0) TextButton(onClick = { frame = 0 }) { Text("Latest", color = t.accent) }
+          TextButton(onClick = { retry++ }) { Text("Retry", color = t.muted) }
         }
+        Text("Radar is informational; follow official NWS alerts for life-safety decisions.", color = t.muted, style = MaterialTheme.typography.labelSmall)
       }
     }
   }
 }
+
+private val RadarTimeFormatter: java.time.format.DateTimeFormatter =
+  java.time.format.DateTimeFormatter.ofPattern("MMM d, h:mm a").withZone(java.time.ZoneId.systemDefault())
 
 private suspend fun fetchRadarPoints(uri: URI): String = withContext(Dispatchers.IO) {
   require(uri.scheme == "https" && uri.host == "api.weather.gov" && uri.path.startsWith("/points/"))
