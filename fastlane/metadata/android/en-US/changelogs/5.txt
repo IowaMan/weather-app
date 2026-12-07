@@ -1,0 +1,3 @@
+* New neon-outline Sun, Cloud & 5 Stars app icon on pure AMOLED black
+* Optional next-hour precipitation notifications (> 30% chance + expected amount when available, with 2h anti-spam cooldown and in-app test alert)
+* Updated application ID to io.github.iowaman.freedomweather with clean offline Gradle build config

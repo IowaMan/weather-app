@@ -32,11 +32,11 @@ android {
   compileSdk = 36
 
   defaultConfig {
-    applicationId = "com.freedom.weather"
+    applicationId = "io.github.iowaman.freedomweather"
     minSdk = 26
     targetSdk = 36
-    versionCode = 4
-    versionName = "0.3.1"
+    versionCode = 5
+    versionName = "0.4.0"
   }
 
   signingConfigs {

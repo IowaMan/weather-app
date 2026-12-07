@@ -7,6 +7,7 @@ Features:
 * Expandable Daily & Hourly Forecasts: Tap any day to inspect clean hourly forecast rows including wind and NWS grid feels-like temperatures.
 * NWS Alerts & Zoomable Radar: Active NWS weather alerts and auto-loading NWS precipitation radar with full-screen pinch-to-zoom and frame scrubbing.
 * Weather-Gradient Home Screen Widget: Responsive 2x2, 4x2, and 4x3 widgets with always-readable atmospheric gradients, natural forecast summaries, and dual day/night 4-day icons — driven by a single Doze-friendly WorkManager wakeup with zero widget polling.
+* Optional Next-Hour Precipitation Alerts: Opt-in notification when precipitation probability exceeds 30% in the next hour, showing the % chance and expected amount when specified, using your existing sync wakeup.
 * Privacy & Battery First: Approximate foreground location is requested only when you tap it (never tracked in the background), with optional periodic sync and a low-battery pause guard.
 
 Note: Forecasts, observations, alerts, and radar cover United States locations via api.weather.gov. Always follow official National Weather Service alerts for life-safety decisions.

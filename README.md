@@ -36,7 +36,7 @@ of the script in `index.html`. NWS forecasts cover US locations only.
 - `sw.js`: service worker that keeps the app working offline
 - `icon-*.png`, `apple-touch-icon.png`: home screen icons
 
-## Native Android App (`com.freedom.weather`)
+## Native Android App (`io.github.iowaman.freedomweather`)
 
 A fast, battery-first, zero-tracking Jetpack Compose Android app (aligned with the [Freedom! Weather Wear OS](https://github.com/IowaMan/freedom-weather-wear-os) app) lives in `app/`.
 

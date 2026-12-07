@@ -43,18 +43,21 @@ class WeatherSyncWorker(context: Context, params: WorkerParameters) : CoroutineW
                 cache = PersistentOpenMeteoCache(File(applicationContext.filesDir, "open_meteo_cache.json"))
             )
 
-            val snapshot = coroutineScope {
+            val (snapshot, openMeteo) = coroutineScope {
                 val weatherDeferred = async { repository.fetchWeather(location) }
                 val alertsDeferred = async { runCatching { alertsRepository.fetch(location) }.getOrNull() }
                 val openMeteoDeferred = async { runCatching { openMeteoRepository.fetch(location) }.getOrNull() }
 
                 val weather = weatherDeferred.await()
                 alertsDeferred.await()
-                openMeteoDeferred.await()
-                weather
+                val om = openMeteoDeferred.await()
+                weather to om
             }
 
             WeatherWidgetProvider.refreshBlocking(applicationContext)
+            runCatching {
+                PrecipitationNotifier.notifyIfNeeded(applicationContext, snapshot, openMeteo)
+            }
             if (snapshot.source == WeatherDataSource.CACHE) {
                 if (runAttemptCount < 2) Result.retry() else Result.failure()
             } else {

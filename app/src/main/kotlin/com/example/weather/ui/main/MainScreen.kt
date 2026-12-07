@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
@@ -105,6 +106,8 @@ import com.example.weather.data.WeatherDataSource
 import com.example.weather.data.WeatherSnapshot
 import com.example.weather.data.currentPeriod
 import com.example.weather.data.groupForecastDays
+import com.example.weather.sync.PrecipitationAlertStore
+import com.example.weather.sync.PrecipitationNotifier
 import com.example.weather.sync.SyncPolicy
 import com.example.weather.sync.SyncSettingsStore
 import com.example.weather.ui.theme.LocalWeatherTokens
@@ -179,6 +182,7 @@ fun MainScreen(
     }
     val state by actualViewModel.uiState.collectAsStateWithLifecycle()
     var syncSettings by remember(context) { mutableStateOf(SyncSettingsStore.read(context)) }
+    var precipAlertsEnabled by remember(context) { mutableStateOf(PrecipitationAlertStore.isEnabled(context)) }
     var selectedMode by remember(context) { mutableStateOf(ThemePreferenceStore.read(context)) }
     var tempUnit by remember(context) { mutableStateOf(ThemePreferenceStore.readTempUnit(context)) }
     var locationDialog by remember { mutableStateOf(false) }
@@ -214,6 +218,9 @@ fun MainScreen(
             selectedMode = selectedMode,
             tempUnit = tempUnit,
             syncSettings = syncSettings,
+            precipAlertsEnabled = precipAlertsEnabled,
+            locationName = state.location.name,
+            context = context,
             onSelectMode = { mode ->
                 selectedMode = mode
                 ThemePreferenceStore.save(context, mode)
@@ -228,6 +235,21 @@ fun MainScreen(
                 val saved = SyncSettingsStore.save(context, updated)
                 syncSettings = saved
                 WeatherWidgetProvider.refresh(context)
+            },
+            onTogglePrecipAlerts = { enabled ->
+                precipAlertsEnabled = enabled
+                PrecipitationAlertStore.setEnabled(context, enabled)
+                if (enabled) {
+                    PrecipitationNotifier.ensureChannel(context)
+                    if (!syncSettings.enabled) {
+                        val autoInterval = if (syncSettings.intervalMinutes > 30) 30 else syncSettings.intervalMinutes
+                        val saved = SyncSettingsStore.save(
+                            context,
+                            syncSettings.copy(enabled = true, intervalMinutes = autoInterval)
+                        )
+                        syncSettings = saved
+                    }
+                }
             },
             onOpenWidgetStudio = {
                 settingsDialog = false
@@ -1202,12 +1224,29 @@ private fun SettingsDialog(
     selectedMode: ThemeMode,
     tempUnit: TempUnit,
     syncSettings: SyncPolicy.SyncSettings,
+    precipAlertsEnabled: Boolean,
+    locationName: String?,
+    context: Context,
     onSelectMode: (ThemeMode) -> Unit,
     onSelectTempUnit: (TempUnit) -> Unit,
     onUpdateSync: (SyncPolicy.SyncSettings) -> Unit,
+    onTogglePrecipAlerts: (Boolean) -> Unit,
     onOpenWidgetStudio: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    var notifMessage by remember { mutableStateOf<String?>(null) }
+    val notifPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            onTogglePrecipAlerts(true)
+            notifMessage = "Next-hour precipitation alerts enabled."
+        } else {
+            onTogglePrecipAlerts(false)
+            notifMessage = "Notification permission denied. Enable it in Android app settings to get rain alerts."
+        }
+    }
+
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Settings", fontWeight = FontWeight.Bold) },
@@ -1315,6 +1354,50 @@ private fun SettingsDialog(
                                 onCheckedChange = { pause -> onUpdateSync(syncSettings.copy(pauseOnLowBattery = pause)) }
                             )
                         }
+                    }
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("NOTIFICATIONS", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Next-hour precipitation", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                            Text("Alerts when > 30% chance in the next hour, with amount if specified", style = MaterialTheme.typography.bodySmall)
+                        }
+                        Switch(
+                            checked = precipAlertsEnabled,
+                            onCheckedChange = { wantEnabled ->
+                                if (!wantEnabled) {
+                                    onTogglePrecipAlerts(false)
+                                    notifMessage = null
+                                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                    !PrecipitationNotifier.canPostNotifications(context)
+                                ) {
+                                    notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                } else {
+                                    onTogglePrecipAlerts(true)
+                                    notifMessage = "Uses your background sync schedule (zero extra wakeups)."
+                                }
+                            }
+                        )
+                    }
+                    if (precipAlertsEnabled) {
+                        TextButton(
+                            onClick = {
+                                val sent = PrecipitationNotifier.sendTestNotification(context, locationName, tempUnit)
+                                notifMessage = if (sent) "Test notification sent."
+                                else "Allow notifications in system settings to test alerts."
+                            }
+                        ) {
+                            Text("Send test notification")
+                        }
+                    }
+                    notifMessage?.let { msg ->
+                        Text(msg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                     }
                 }
 
