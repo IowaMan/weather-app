@@ -66,6 +66,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -78,6 +79,7 @@ import com.example.weather.R
 import com.example.weather.data.AirQualityFeature
 import com.example.weather.data.AlertsSnapshot
 import com.example.weather.data.FeatureFreshness
+import com.example.weather.data.ForecastGridSnapshot
 import com.example.weather.data.ForegroundLocationResolver
 import com.example.weather.data.GeoLocation
 import com.example.weather.data.GridMetric
@@ -811,17 +813,26 @@ private fun HeroSection(
     val iconState = weatherIconStateForForecast(current?.shortForecast, isDaytime)
     val usAqi = state.openMeteo?.airQuality?.readings?.usAqi?.roundToInt()
 
-    val todayTemps = remember(today) { today?.periods?.mapNotNull { it.temperature }.orEmpty() }
-    val todayRawUnit = remember(today) { today?.periods?.firstNotNullOfOrNull { it.temperatureUnit } ?: "F" }
-    val highLowLine = if (todayTemps.isNotEmpty()) {
-        "H: ${tempUnit.formatShort(todayTemps.max(), todayRawUnit)}  ·  L: ${tempUnit.formatShort(todayTemps.min(), todayRawUnit)}"
-    } else null
-
-    val updatedCaption = remember(state.snapshot?.fetchedAtIso, syncSettings) {
-        val snap = state.snapshot ?: return@remember null
-        val age = WeatherWidgetProvider.formatUpdatedLabel(snap.fetchedAtIso, Instant.now())
-        val syncSuffix = if (syncSettings.enabled) " · Every ${formatSyncIntervalShort(syncSettings.intervalMinutes)}" else ""
-        "$age$syncSuffix"
+    val hero = remember(
+        state.snapshot,
+        state.observation,
+        state.openMeteo,
+        state.isLoading,
+        state.isRefreshing,
+        current,
+        today,
+        zone,
+        tempUnit,
+        syncSettings
+    ) {
+        buildHeroSummary(
+            state = state,
+            current = current,
+            today = today,
+            zone = zone,
+            tempUnit = tempUnit,
+            syncSettings = syncSettings
+        )
     }
 
     Column(
@@ -835,16 +846,16 @@ private fun HeroSection(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center
         ) {
-            if (current != null) {
+            if (current != null || state.observation?.observation?.temperatureC != null) {
                 Image(
                     painter = painterResource(iconState.iconRes),
                     contentDescription = iconState.label,
                     colorFilter = weatherIconColorFilter(iconState, t.isLight),
-                    modifier = Modifier.size(44.dp)
+                    modifier = Modifier.size(46.dp)
                 )
                 Spacer(modifier = Modifier.width(10.dp))
                 Text(
-                    text = current.temperature?.let { tempUnit.formatWithUnit(it, current.temperatureUnit) } ?: "--°",
+                    text = hero.temperatureText,
                     fontSize = 54.sp,
                     lineHeight = 56.sp,
                     fontWeight = FontWeight.Bold,
@@ -862,7 +873,7 @@ private fun HeroSection(
                 }
             } else {
                 Text(
-                    text = if (state.isLoading || state.isRefreshing) "…" else "--°",
+                    text = hero.temperatureText,
                     fontSize = 52.sp,
                     fontWeight = FontWeight.Bold,
                     color = t.muted
@@ -871,28 +882,63 @@ private fun HeroSection(
         }
 
         Text(
-            text = current?.shortForecast ?: "Checking local weather",
+            text = hero.conditionText,
             fontSize = 18.sp,
             fontWeight = FontWeight.SemiBold,
             color = t.ink,
-            maxLines = 1,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis
         )
 
-        if (highLowLine != null) {
+        if (hero.feelsLikeText != null || hero.highLowText != null) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                hero.feelsLikeText?.let { feels ->
+                    Text(
+                        text = feels,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = t.ink
+                    )
+                }
+                if (hero.feelsLikeText != null && hero.highLowText != null) {
+                    Text(
+                        text = "  ·  ",
+                        fontSize = 14.sp,
+                        color = t.muted
+                    )
+                }
+                hero.highLowText?.let { hl ->
+                    Text(
+                        text = hl,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = t.muted
+                    )
+                }
+            }
+        }
+
+        hero.metadataLine?.let { meta ->
             Text(
-                text = highLowLine,
-                fontSize = 14.sp,
+                text = meta,
+                fontSize = 13.sp,
                 fontWeight = FontWeight.Medium,
-                color = t.muted
+                color = t.muted,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(horizontal = 8.dp)
             )
         }
 
-        if (updatedCaption != null) {
+        hero.sourceCaption?.let { caption ->
             Text(
-                text = updatedCaption,
+                text = caption,
                 fontSize = 11.sp,
                 color = t.muted.copy(alpha = 0.85f),
+                textAlign = TextAlign.Center,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -1660,7 +1706,18 @@ private fun samplePreviewUiState(): ForecastUiState {
             fetchedAtIso = now.toString(),
             source = WeatherDataSource.NETWORK,
             isStale = false,
-            timeZoneId = "America/Chicago"
+            timeZoneId = "America/Chicago",
+            gridForecast = ForecastGridSnapshot(
+                readings = listOf(
+                    GridMetricReading(
+                        metric = GridMetric.APPARENT_TEMPERATURE,
+                        value = 21.1,
+                        start = now,
+                        end = now.plusSeconds(3600),
+                        hourStart = now
+                    )
+                )
+            )
         ),
         isLoading = false,
         isRefreshing = false,
@@ -1762,6 +1819,23 @@ fun MainScreenAqiExpandedPreview() {
             initialAqiExpanded = true,
             autoLoadRadar = false
         )
+    }
+}
+
+@Preview(name = "Radar Scrubber (OLED)", showBackground = true, backgroundColor = 0xFF000000, widthDp = 412, heightDp = 560)
+@Composable
+fun RadarScrubberPreview() {
+    val tokens = weatherTokens(ThemeMode.OLED, darkSystem = true, sky = SkyCondition.CLOUDY)
+    val controller = remember { RadarUiController().apply { frame = 3 } }
+    WeatherTheme(darkTheme = true) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(tokens.bg)
+                .padding(18.dp)
+        ) {
+            RadarSection(controller = controller, t = tokens)
+        }
     }
 }
 

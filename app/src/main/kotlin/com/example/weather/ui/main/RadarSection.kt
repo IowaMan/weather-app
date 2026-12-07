@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -22,12 +21,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -76,11 +75,29 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
 import java.net.URI
+import kotlin.math.roundToInt
+
+internal const val RADAR_FRAME_COUNT = 10
+internal const val RADAR_MAX_FRAME = RADAR_FRAME_COUNT - 1
+
+/** Maps NWS frame index (0 = latest, 9 = oldest) to left-to-right slider position (0 = oldest, 9 = latest). */
+internal fun radarSliderPosFromFrame(frame: Int): Int =
+    RADAR_MAX_FRAME - frame.coerceIn(0, RADAR_MAX_FRAME)
+
+/** Maps left-to-right slider position (0 = oldest, 9 = latest) to NWS frame index (9 = oldest, 0 = latest). */
+internal fun radarFrameFromSliderPos(pos: Int): Int =
+    RADAR_MAX_FRAME - pos.coerceIn(0, RADAR_MAX_FRAME)
+
+/** Human-readable badge label for an NWS radar frame index. */
+internal fun radarFrameBadgeLabel(frame: Int): String {
+    val clamped = frame.coerceIn(0, RADAR_MAX_FRAME)
+    return if (clamped == 0) "Latest" else "${RADAR_FRAME_COUNT - clamped}/$RADAR_FRAME_COUNT"
+}
 
 /**
  * Hoisted radar loader so the local radar frame begins loading immediately on app open
- * (even before the user scrolls down to the radar card in LazyColumn) and stays cached
- * in memory while scrolling.
+ * (even before the user scrolls down to the radar card in LazyColumn) and caches viewed
+ * frames in memory for instant timeline scrubbing.
  */
 @Stable
 internal class RadarUiController {
@@ -90,19 +107,42 @@ internal class RadarUiController {
     var error by mutableStateOf<String?>(null)
     var retryCounter by mutableIntStateOf(0)
 
-    fun showOlderFrame() {
-        frame = (frame + 1).coerceAtMost(9)
+    private val frameCache = LinkedHashMap<Int, NwsRadarImage>(RADAR_FRAME_COUNT)
+
+    fun cachedFrame(targetFrame: Int): NwsRadarImage? = frameCache[targetFrame.coerceIn(0, RADAR_MAX_FRAME)]
+
+    fun cacheAndShow(targetFrame: Int, image: NwsRadarImage) {
+        val clamped = targetFrame.coerceIn(0, RADAR_MAX_FRAME)
+        frameCache[clamped] = image
+        if (frame == clamped) {
+            data = image
+        }
     }
 
-    fun showNewerFrame() {
-        frame = (frame - 1).coerceAtLeast(0)
+    fun selectFrame(newFrame: Int) {
+        val clamped = newFrame.coerceIn(0, RADAR_MAX_FRAME)
+        frame = clamped
+        frameCache[clamped]?.let { cached ->
+            data = cached
+            error = null
+        }
     }
 
-    fun showLatestFrame() {
-        frame = 0
+    fun previewCachedFrame(targetFrame: Int) {
+        frameCache[targetFrame.coerceIn(0, RADAR_MAX_FRAME)]?.let { cached ->
+            data = cached
+            error = null
+        }
     }
+
+    fun showOlderFrame() = selectFrame(frame + 1)
+
+    fun showNewerFrame() = selectFrame(frame - 1)
+
+    fun showLatestFrame() = selectFrame(0)
 
     fun retry() {
+        frameCache.remove(frame)
         retryCounter++
     }
 }
@@ -127,16 +167,32 @@ internal fun rememberAutoLoadingRadarController(
 
     val repo = remember { NwsRadarRepository(::fetchRadarImage, ::fetchRadarPoints) }
     var requestId by remember { mutableLongStateOf(0L) }
+    var lastFetchedRetryCounter by remember(location) { mutableIntStateOf(0) }
 
     LaunchedEffect(foreground, location, controller.frame, controller.retryCounter) {
         val id = ++requestId
         repo.beginRequest(id)
         if (!foreground) return@LaunchedEffect
+
+        val isForceRetry = controller.retryCounter != lastFetchedRetryCounter
+        val targetFrame = controller.frame
+        if (!isForceRetry) {
+            val cached = controller.cachedFrame(targetFrame)
+            if (cached != null) {
+                controller.data = cached
+                controller.error = null
+                controller.loading = false
+                return@LaunchedEffect
+            }
+        } else {
+            lastFetchedRetryCounter = controller.retryCounter
+        }
+
         controller.loading = true
         controller.error = null
         try {
-            val result = repo.load(location, id, frame = controller.frame)
-            if (id == requestId) controller.data = result
+            val result = repo.load(location, id, frame = targetFrame)
+            if (id == requestId) controller.cacheAndShow(targetFrame, result)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -292,27 +348,14 @@ internal fun RadarSection(
                 )
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (controller.frame > 0) {
-                    TextButton(onClick = controller::showNewerFrame) { Text("Newer", color = t.accent) }
-                }
-                if (controller.frame < 9) {
-                    Button(
-                        onClick = controller::showOlderFrame,
-                        colors = ButtonDefaults.buttonColors(containerColor = t.elevated, contentColor = t.ink),
-                        shape = RoundedCornerShape(12.dp)
-                    ) { Text("Older frame") }
-                }
-                if (controller.frame > 0) {
-                    TextButton(onClick = controller::showLatestFrame) { Text("Latest", color = t.accent) }
-                }
-                Spacer(modifier = Modifier.weight(1f))
-                TextButton(onClick = controller::retry) { Text("Retry", color = t.muted) }
-            }
+            RadarScrubberBar(
+                frame = controller.frame,
+                onSelectFrame = controller::selectFrame,
+                onPreviewCachedFrame = controller::previewCachedFrame,
+                onRetry = controller::retry,
+                t = t,
+                darkOverlay = false
+            )
 
             Text(
                 text = "Radar is informational; follow official NWS alerts for life-safety decisions.",
@@ -329,13 +372,154 @@ internal fun RadarSection(
             stationLabel = image?.station ?: image?.region ?: "NWS Radar",
             frame = controller.frame,
             loading = controller.loading,
-            onOlder = controller::showOlderFrame,
-            onNewer = controller::showNewerFrame,
-            onLatest = controller::showLatestFrame,
+            onSelectFrame = controller::selectFrame,
+            onPreviewCachedFrame = controller::previewCachedFrame,
             onRetry = controller::retry,
             onDismiss = { fullScreenOpen = false },
             t = t
         )
+    }
+}
+
+@Composable
+private fun RadarScrubberBar(
+    frame: Int,
+    onSelectFrame: (Int) -> Unit,
+    onPreviewCachedFrame: (Int) -> Unit,
+    onRetry: () -> Unit,
+    t: WeatherTokens,
+    darkOverlay: Boolean
+) {
+    val committedPos = radarSliderPosFromFrame(frame)
+    var sliderPos by remember(frame) { mutableFloatStateOf(committedPos.toFloat()) }
+    val activePos = sliderPos.roundToInt().coerceIn(0, RADAR_MAX_FRAME)
+    val activeFrame = radarFrameFromSliderPos(activePos)
+    val badgeText = radarFrameBadgeLabel(activeFrame)
+
+    val inkColor = if (darkOverlay) Color.White else t.ink
+    val mutedColor = if (darkOverlay) Color(0xFFB0B8C4) else t.muted
+    val pillBg = if (darkOverlay) Color(0xFF1C2026) else t.elevated
+    val pillBorder = if (darkOverlay) Color(0x40FFFFFF) else t.line
+    val accentColor = if (darkOverlay) Color(0xFF8AB4F8) else t.accent
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            val canStepOlder = activePos > 0
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(pillBg, RoundedCornerShape(10.dp))
+                    .border(1.dp, pillBorder, RoundedCornerShape(10.dp))
+                    .clickable(enabled = canStepOlder) {
+                        val nextPos = (activePos - 1).coerceAtLeast(0)
+                        sliderPos = nextPos.toFloat()
+                        onSelectFrame(radarFrameFromSliderPos(nextPos))
+                    }
+                    .semantics { contentDescription = "Older radar frame" },
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "◀",
+                    fontSize = 12.sp,
+                    color = if (canStepOlder) inkColor else mutedColor.copy(alpha = 0.4f)
+                )
+            }
+
+            Slider(
+                value = sliderPos,
+                onValueChange = { raw ->
+                    sliderPos = raw
+                    onPreviewCachedFrame(radarFrameFromSliderPos(raw.roundToInt()))
+                },
+                onValueChangeFinished = {
+                    val snappedPos = sliderPos.roundToInt().coerceIn(0, RADAR_MAX_FRAME)
+                    sliderPos = snappedPos.toFloat()
+                    onSelectFrame(radarFrameFromSliderPos(snappedPos))
+                },
+                valueRange = 0f..RADAR_MAX_FRAME.toFloat(),
+                steps = RADAR_FRAME_COUNT - 2,
+                colors = SliderDefaults.colors(
+                    thumbColor = accentColor,
+                    activeTrackColor = accentColor,
+                    inactiveTrackColor = mutedColor.copy(alpha = 0.28f),
+                    activeTickColor = Color.Transparent,
+                    inactiveTickColor = mutedColor.copy(alpha = 0.45f)
+                ),
+                modifier = Modifier
+                    .weight(1f)
+                    .semantics { contentDescription = "Radar frame timeline from oldest to latest" }
+            )
+
+            val canStepNewer = activePos < RADAR_MAX_FRAME
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(pillBg, RoundedCornerShape(10.dp))
+                    .border(1.dp, pillBorder, RoundedCornerShape(10.dp))
+                    .clickable(enabled = canStepNewer) {
+                        val nextPos = (activePos + 1).coerceAtMost(RADAR_MAX_FRAME)
+                        sliderPos = nextPos.toFloat()
+                        onSelectFrame(radarFrameFromSliderPos(nextPos))
+                    }
+                    .semantics { contentDescription = "Newer radar frame" },
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "▶",
+                    fontSize = 12.sp,
+                    color = if (canStepNewer) inkColor else mutedColor.copy(alpha = 0.4f)
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = "Oldest (1/10)",
+                fontSize = 11.sp,
+                color = mutedColor
+            )
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(if (activeFrame == 0) accentColor.copy(alpha = 0.18f) else pillBg, RoundedCornerShape(999.dp))
+                    .border(1.dp, if (activeFrame == 0) accentColor.copy(alpha = 0.55f) else pillBorder, RoundedCornerShape(999.dp))
+                    .clickable(enabled = activeFrame != 0) {
+                        sliderPos = RADAR_MAX_FRAME.toFloat()
+                        onSelectFrame(0)
+                    }
+                    .padding(horizontal = 10.dp, vertical = 3.dp)
+            ) {
+                Text(
+                    text = if (activeFrame == 0) "Latest (10/10)" else "$badgeText · Tap for latest",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (activeFrame == 0) accentColor else inkColor
+                )
+            }
+            Text(
+                text = "Retry",
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+                color = mutedColor,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(onClick = onRetry)
+                    .padding(horizontal = 6.dp, vertical = 3.dp)
+            )
+        }
     }
 }
 
@@ -345,9 +529,8 @@ private fun FullScreenZoomableRadarDialog(
     stationLabel: String,
     frame: Int,
     loading: Boolean,
-    onOlder: () -> Unit,
-    onNewer: () -> Unit,
-    onLatest: () -> Unit,
+    onSelectFrame: (Int) -> Unit,
+    onPreviewCachedFrame: (Int) -> Unit,
     onRetry: () -> Unit,
     onDismiss: () -> Unit,
     t: WeatherTokens
@@ -466,31 +649,22 @@ private fun FullScreenZoomableRadarDialog(
                 }
             }
 
-            // Bottom frame scrubber controls
-            Row(
+            // Bottom draggable frame scrubber controls
+            Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .background(Color(0xCC000000))
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .background(Color(0xD9000000))
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
             ) {
-                if (frame > 0) {
-                    TextButton(onClick = onNewer) { Text("Newer", color = t.accent) }
-                }
-                if (frame < 9) {
-                    Button(
-                        onClick = onOlder,
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1C2026), contentColor = Color.White),
-                        shape = RoundedCornerShape(12.dp)
-                    ) { Text("Older frame") }
-                }
-                if (frame > 0) {
-                    TextButton(onClick = onLatest) { Text("Latest", color = t.accent) }
-                }
-                Spacer(modifier = Modifier.weight(1f))
-                TextButton(onClick = onRetry) { Text("Retry", color = Color(0xFFB0B8C4)) }
+                RadarScrubberBar(
+                    frame = frame,
+                    onSelectFrame = onSelectFrame,
+                    onPreviewCachedFrame = onPreviewCachedFrame,
+                    onRetry = onRetry,
+                    t = t,
+                    darkOverlay = true
+                )
             }
         }
     }

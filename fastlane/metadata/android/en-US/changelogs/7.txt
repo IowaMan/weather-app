@@ -1,0 +1,3 @@
+- Added prominent "Feels like" temperature in the top hero area, backed by NWS station wind chill/heat index, NWS grid apparent temperature, and NOAA wind chill / heat index calculation.
+- Enriched the top hero summary with live wind (with gusts), humidity, UV index, and observed station timestamp.
+- Upgraded the NWS precipitation radar (both inline and full-screen zoom) with a draggable timeline scrubber bar, step buttons, and in-memory frame caching for instant scrubbing.
