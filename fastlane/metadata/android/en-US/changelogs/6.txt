@@ -1,0 +1,2 @@
+* Fix immediate startup crash in R8-minified release builds (keep WorkManager WorkDatabase_Impl and Startup Initializer constructors under AGP 9 R8 full mode)
+* Verified launch, UI rendering, and clean logcat on signed release APK
