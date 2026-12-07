@@ -35,3 +35,9 @@ of the script in `index.html`. NWS forecasts cover US locations only.
 - `manifest.webmanifest`: app name, colors, icons
 - `sw.js`: service worker that keeps the app working offline
 - `icon-*.png`, `apple-touch-icon.png`: home screen icons
+
+## Native Android foundation
+
+An initial Jetpack Compose Android project lives alongside the web app in `app/`. Open the repository in Android Studio or build from the repository root with `./gradlew :app:assembleDebug`. The native app uses NWS hourly forecasts and the shared persistent cache; it exposes manual refresh and configurable periodic background sync.
+
+The native prototype now uses the NWS-backed repository and shared `weather_cache.json` cache. It includes an Android home-screen widget (cached location, temperature/condition and update time; tapping opens the app) and optional unique periodic WorkManager sync. Sync is disabled by default and can be enabled in the app at 15, 30, 60 or 180 minute intervals; scheduled work requires network and Android may defer it. The widget displays unavailable/cached state rather than inventing weather when no cache exists. Alert fallback cache is limited to 30 minutes; expired, too-old, future-dated or mismatched cache is reported unavailable, not as an all-clear. Build with `./gradlew :app:assembleDebug`; run local unit tests with `./gradlew :app:testDebugUnitTest`.
