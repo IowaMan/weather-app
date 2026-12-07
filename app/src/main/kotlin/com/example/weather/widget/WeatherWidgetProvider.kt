@@ -98,7 +98,7 @@ class WeatherWidgetProvider : AppWidgetProvider() {
     )
 
     companion object {
-        const val ACTION_REFRESH = "com.example.weather.widget.ACTION_REFRESH"
+        const val ACTION_REFRESH = "com.freedom.weather.widget.ACTION_REFRESH"
 
         private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         private val renderLock = Any()

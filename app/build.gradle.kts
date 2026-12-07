@@ -1,30 +1,83 @@
+import java.util.Properties
+
 plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.compose.compiler)
   alias(libs.plugins.kotlin.serialization)
 }
 
+val keystoreProps = Properties().apply {
+  val file = rootProject.file("keystore.properties")
+  if (file.isFile) {
+    file.inputStream().use { load(it) }
+  }
+}
+
+fun signingProp(propKey: String, envKey: String): String? =
+  keystoreProps.getProperty(propKey)?.takeIf { it.isNotBlank() }
+    ?: System.getenv(envKey)?.takeIf { it.isNotBlank() }
+
+val releaseStoreFilePath = signingProp("storeFile", "FREEDOM_KEYSTORE_PATH")
+val releaseStorePassword = signingProp("storePassword", "FREEDOM_KEYSTORE_PASSWORD")
+val releaseKeyAlias = signingProp("keyAlias", "FREEDOM_KEY_ALIAS")
+val releaseKeyPassword = signingProp("keyPassword", "FREEDOM_KEY_PASSWORD")
+val hasReleaseSigning = !releaseStoreFilePath.isNullOrBlank() &&
+  !releaseStorePassword.isNullOrBlank() &&
+  !releaseKeyAlias.isNullOrBlank() &&
+  !releaseKeyPassword.isNullOrBlank() &&
+  file(releaseStoreFilePath).isFile
+
 android {
   namespace = "com.example.weather"
   compileSdk = 36
+
   defaultConfig {
-    applicationId = "com.example.weather"
+    applicationId = "com.freedom.weather"
     minSdk = 26
     targetSdk = 36
-    versionCode = 2
-    versionName = "0.2.0"
+    versionCode = 3
+    versionName = "0.3.0"
+  }
+
+  signingConfigs {
+    if (hasReleaseSigning) {
+      create("release") {
+        storeFile = file(releaseStoreFilePath!!)
+        storePassword = releaseStorePassword
+        keyAlias = releaseKeyAlias
+        keyPassword = releaseKeyPassword
+        enableV1Signing = true
+        enableV2Signing = true
+        enableV3Signing = true
+      }
+    }
   }
 
   buildTypes {
     release {
-      isMinifyEnabled = false
-      proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+      isMinifyEnabled = true
+      isShrinkResources = true
+      if (hasReleaseSigning) {
+        signingConfig = signingConfigs.getByName("release")
+      }
+      proguardFiles(
+        getDefaultProguardFile("proguard-android-optimize.txt"),
+        "proguard-rules.pro"
+      )
     }
   }
+
+  // Required by F-Droid and IzzyOnDroid: omit Google Play's encrypted dependency signing block.
+  dependenciesInfo {
+    includeInApk = false
+    includeInBundle = false
+  }
+
   compileOptions {
     sourceCompatibility = JavaVersion.VERSION_17
     targetCompatibility = JavaVersion.VERSION_17
   }
+
   buildFeatures {
     compose = true
     aidl = false

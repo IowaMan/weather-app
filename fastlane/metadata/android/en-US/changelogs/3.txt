@@ -1,0 +1,4 @@
+* Switch package ID to com.freedom.weather with proper signed release builds and R8 optimization
+* Add F-Droid / IzzyOnDroid Fastlane metadata, screenshots, and MIT license
+* Omit Play dependenciesInfo signing block for clean FOSS distribution
+* Wear OS-aligned AMOLED UI, AQI main-driver breakdown, and split 2-column weather-gradient home screen widget

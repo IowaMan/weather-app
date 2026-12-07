@@ -36,8 +36,14 @@ of the script in `index.html`. NWS forecasts cover US locations only.
 - `sw.js`: service worker that keeps the app working offline
 - `icon-*.png`, `apple-touch-icon.png`: home screen icons
 
-## Native Android foundation
+## Native Android App (`com.freedom.weather`)
 
-An initial Jetpack Compose Android project lives alongside the web app in `app/`. Open the repository in Android Studio or build from the repository root with `./gradlew :app:assembleDebug`. The native app uses NWS hourly forecasts and the shared persistent cache; it exposes manual refresh and configurable periodic background sync.
+A fast, battery-first, zero-tracking Jetpack Compose Android app (aligned with the [Freedom! Weather Wear OS](https://github.com/IowaMan/freedom-weather-wear-os) app) lives in `app/`.
 
-The native prototype now uses the NWS-backed repository and shared `weather_cache.json` cache. It includes an Android home-screen widget (cached location, temperature/condition and update time; tapping opens the app) and optional unique periodic WorkManager sync. Sync is disabled by default and can be enabled in the app at 15, 30, 60 or 180 minute intervals; scheduled work requires network and Android may defer it. The widget displays unavailable/cached state rather than inventing weather when no cache exists. Alert fallback cache is limited to 30 minutes; expired, too-old, future-dated or mismatched cache is reported unavailable, not as an all-clear. Build with `./gradlew :app:assembleDebug`; run local unit tests with `./gradlew :app:testDebugUnitTest`.
+- **Data sources (zero API keys, zero proprietary SDKs):** National Weather Service (`api.weather.gov` & `radar.weather.gov`) and Open-Meteo (`air-quality-api.open-meteo.com`, `api.open-meteo.com`, `geocoding-api.open-meteo.com`).
+- **Features:** AMOLED / Sky / Dark / Light / System themes, `°F` / `°C` toggle, circular AQI badge with full primary-driver pollutant breakdown, next-6-hours strip, conditions bento grid, expandable daily/hourly forecasts, NWS alerts & static radar, and a responsive 2×2 / 4×2 / 4×3 weather-gradient home screen widget with dual day/night 4-day icons.
+- **FOSS / F-Droid & IzzyOnDroid Ready:** Licensed under MIT (`LICENSE`), uses pure AndroidX + Kotlin dependencies (no Google Play Services, no Firebase, no trackers), omits Google Play's `dependenciesInfo` signing block, and includes Fastlane metadata in `fastlane/metadata/android/en-US/`.
+- **Build & Test:**
+  - Unit tests: `./gradlew :app:testDebugUnitTest`
+  - Unsigned release APK (for F-Droid clean source builds): `./gradlew :app:assembleRelease`
+  - Signed release APK (local): create gitignored `keystore.properties` with `storeFile`, `storePassword`, `keyAlias`, `keyPassword` (or set `FREEDOM_KEYSTORE_*` env vars) and run `./gradlew :app:assembleRelease`.

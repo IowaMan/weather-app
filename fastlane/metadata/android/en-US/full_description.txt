@@ -1,0 +1,12 @@
+Freedom! Weather is a fast, battery-first, zero-tracking weather app for US locations powered exclusively by public National Weather Service (NWS) and Open-Meteo data — no API keys, no analytics, no ads, and no Google Play Services.
+
+Features:
+* AMOLED-first & Sky-Adaptive themes: Choose pure black AMOLED, Sky (follows current weather), Dark, Light, or System themes, plus Fahrenheit or Celsius.
+* Instant cache-first startup: Opens immediately from local cache with hourly and daily forecasts, current conditions (UV, humidity, dew point, wind/gust, pressure, visibility), and 60-minute precipitation outlook.
+* Air Quality & Main Driver Breakdown: Tap the circular AQI badge for US AQI category, primary pollutant driver, ranked per-pollutant sub-AQI bars (PM2.5, Ozone, PM10, NO2, SO2, CO), and UV index.
+* Expandable Daily & Hourly Forecasts: Tap any day to inspect temperature/rain charts and hourly details including NWS grid feels-like temperatures.
+* NWS Alerts & Static Radar: Active NWS weather alerts and on-demand static NWS precipitation radar frames.
+* Weather-Gradient Home Screen Widget: Responsive 2x2, 4x2, and 4x3 widgets with always-readable atmospheric gradients, natural forecast summaries, and dual day/night 4-day icons — driven by a single Doze-friendly WorkManager wakeup with zero widget polling.
+* Privacy & Battery First: Approximate foreground location is requested only when you tap it (never tracked in the background), with optional periodic sync and a low-battery pause guard.
+
+Note: Forecasts, observations, alerts, and radar cover United States locations via api.weather.gov. Always follow official National Weather Service alerts for life-safety decisions.
